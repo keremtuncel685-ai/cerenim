@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ömrüm</title>
+<link href="https://fonts.googleapis.com/css2?family=Great+Vibes&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #12040a; }
+  canvas { display: block; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Birçok dilde seni seviyorum yazılarından oluşan kalp, ortasında Ömrüm"></canvas>
+<script>
+// ----- Buradan kolayca değiştirebilirsin -----
+const ORTA_YAZI = "ÖMRÜM";
+const TURKCE_SIKLIK = 3;           // 2 yaparsan Türkçe daha da çoğalır
+const DONUS = 0.6;               // 360 derece dönüş hızı
+const HIZ = 35;                    // yazıların akış hızı
+const SOZLER = [
+  "Seni seviyorum", "I love you", "Te amo", "Je t’aime", "Ich liebe dich",
+  "Ti amo", "Eu te amo", "Я тебя люблю", "Я тебе кохаю", "Σ’ αγαπώ",
+  "أحبك", "دوستت دارم", "אני אוהב אותך", "我爱你", "愛してる", "사랑해",
+  "मैं तुमसे प्यार करता हूँ", "আমি তোমাকে ভালোবাসি", "ฉันรักคุณ",
+  "Anh yêu em", "Aku cinta kamu", "Ik hou van jou", "Jag älskar dig",
+  "Jeg elsker dig", "Kocham cię", "Miluji tě", "Szeretlek", "Te iubesc",
+  "Volim te", "Mən səni sevirəm", "Nakupenda", "Mahal kita",
+  "Ek is lief vir jou", "Aloha wau iā ‘oe", "Ez te hez dikim", "Të dua"
+];
+// ----------------------------------------------
+
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d");
+let W, H, birim, halkalar = [];
+
+function kalp(t, olcek) {
+  const x = 16 * Math.sin(t) ** 3;
+  const y = -(13 * Math.cos(t) - 5 * Math.cos(2*t) - 2 * Math.cos(3*t) - Math.cos(4*t));
+  return { x: W/2 + x * birim * olcek,
+           y: H/2 + ((y - 2.5) * olcek) * birim };
+}
+
+function kur() {
+  const oran = window.devicePixelRatio || 1;
+  W = window.innerWidth; H = window.innerHeight;
+  canvas.width = W * oran; canvas.height = H * oran;
+  ctx.setTransform(oran, 0, 0, oran, 0, 0);
+  birim = Math.min(W / 37, H / 35);
+
+  const boy = birim * 0.55;          // yazı boyutu (küçültmek için azalt)
+  const font = `600 ${boy}px "Segoe UI", Arial, sans-serif`;
+
+  // Her sözü bir kez çizip saklıyoruz (akıcı çalışsın diye)
+  const resimler = SOZLER.map((metin, i) => {
+    const r = document.createElement("canvas");
+    const c = r.getContext("2d");
+    c.font = font;
+    const en = c.measureText(metin).width + 4, yuk = boy * 1.8;
+    r.width = en * oran * 1.3; r.height = yuk * oran * 1.3;
+    c.scale(oran * 1.3, oran * 1.3);
+    c.font = font;
+    c.textAlign = "center"; c.textBaseline = "middle";
+    c.fillStyle = ["#ff1f3d", "#e5102f", "#ff4d5e"][i % 3];
+    c.fillText(metin, en / 2, yuk / 2);
+    return { r, en, yuk };
+  });
+
+  // [ölçek, derinlik]: ön ve arka yüzler kabarık bir kalp oluşturur
+  const katlar = [[1, 0]];
+  [0.95, 0.89, 0.82, 0.74, 0.66, 0.59].forEach(o => {
+    const z = 9 * Math.sqrt(1 - o * o);
+    katlar.push([o, z], [o, -z]);
+  });
+
+  let sira = 0;
+  halkalar = katlar.map(([olcek, z], i) => {
+    const noktalar = [];
+    let uzunluk = 0, once = kalp(0, olcek);
+    for (let k = 0; k <= 720; k++) {
+      const p = kalp(k / 720 * Math.PI * 2, olcek);
+      uzunluk += Math.hypot(p.x - once.x, p.y - once.y);
+      noktalar.push({ ...p, s: uzunluk });
+      once = p;
+    }
+    const bosluk = birim * 0.3, yazilar = [];
+    let toplam = 0;
+    while (true) {
+      // her TURKCE_SIKLIK yazıdan biri Türkçe
+      const resim = yazilar.length % TURKCE_SIKLIK === 0
+        ? resimler[0] : resimler[1 + sira % (resimler.length - 1)];
+      if (toplam + resim.en + bosluk > uzunluk) break;
+      yazilar.push({ resim });
+      toplam += resim.en + bosluk;
+      sira += 8;                     // diller karışık gelsin
+    }
+    const ara = (uzunluk - toplam) / yazilar.length + bosluk;
+    let s = 0;
+    yazilar.forEach(y => { y.s = s + y.resim.en / 2; s += y.resim.en + ara; });
+    return { noktalar, uzunluk, yazilar, z: z * birim, yon: i % 4 < 2 ? 1 : -1 };
+  });
+}
+
+function yerBul(halka, s) {
+  const n = halka.noktalar;
+  let alt = 0, ust = n.length - 1;
+  while (ust - alt > 1) {
+    const orta = (alt + ust) >> 1;
+    if (n[orta].s < s) alt = orta; else ust = orta;
+  }
+  const a = n[alt], b = n[ust];
+  const o = (s - a.s) / (b.s - a.s || 1);
+  return { x: a.x + (b.x - a.x) * o - W/2, y: a.y + (b.y - a.y) * o - H/2,
+           dx: b.x - a.x, dy: b.y - a.y };
+}
+
+function ciz(zaman) {
+  const t = zaman / 1000;
+  ctx.clearRect(0, 0, W, H);
+
+  // Kalp kendi ekseninde 360 derece döner ve hafifçe eğilir
+  const ay = t * DONUS, ax = Math.sin(t * 0.45) * 0.18;
+  const cy = Math.cos(ay), sy = Math.sin(ay), cx = Math.cos(ax), sx = Math.sin(ax);
+  const kamera = birim * 60;
+
+  function dondur(x, y, z) {
+    const x1 = x * cy + z * sy, z1 = -x * sy + z * cy;
+    const y1 = y * cx - z1 * sx, z2 = y * sx + z1 * cx;
+    const k = kamera / (kamera - z2);          // perspektif
+    return { x: W/2 + x1 * k, y: H/2 + y1 * k, z: z2, k };
+  }
+
+  const liste = [];
+  halkalar.forEach(h => h.yazilar.forEach(y => {
+    const s = (((y.s + h.yon * t * HIZ) % h.uzunluk) + h.uzunluk) % h.uzunluk;
+    const n = yerBul(h, s);
+    const p = dondur(n.x, n.y, h.z);
+    const q = dondur(n.x + n.dx, n.y + n.dy, h.z);
+    let aci = Math.atan2(q.y - p.y, q.x - p.x);
+    if (Math.cos(aci) < 0) aci += Math.PI;     // ters durmasın
+    liste.push({ ...p, aci, resim: y.resim });
+  }));
+
+  liste.sort((a, b) => a.z - b.z);             // önce arkadakiler
+  liste.forEach(p => {
+    const { r, en, yuk } = p.resim;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0.25, Math.min(1, 0.65 + p.z / (birim * 14)));
+    ctx.translate(p.x, p.y);
+    ctx.rotate(p.aci);
+    ctx.scale(p.k, p.k);
+    ctx.drawImage(r, -en / 2, -yuk / 2, en, yuk);
+    ctx.restore();
+  });
+
+  // Ortadaki yazı: katman katman çizilerek 3D görünür
+  const atis = 1 + 0.05 * Math.max(0, Math.sin(t * 4)) ** 3;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = `${birim * 4}px "Great Vibes", "Segoe Script", cursive`;
+  for (let i = 8; i >= 0; i--) {
+    // isim de kalple birlikte döner; arka yüzde de düz okunur
+    ctx.save();
+    const yan = -sy * (cy < 0 ? -1 : 1);      // kabartmanın göründüğü taraf
+    ctx.translate(W/2 + i * birim * 0.12 * yan, H/2 - birim * 1.5 + i * birim * 0.05);
+    ctx.scale(Math.max(0.03, Math.abs(cy)) * atis, atis);
+    ctx.fillStyle = i ? "#8f0a20" : "#fff0f2";
+    ctx.shadowColor = "#ff1f45";
+    ctx.shadowBlur = i ? 0 : birim * 0.8;
+    ctx.fillText(ORTA_YAZI, 0, 0, birim * 14);
+    ctx.restore();
+  }
+
+  requestAnimationFrame(ciz);
+}
+
+window.addEventListener("resize", kur);
+document.fonts.load('40px "Great Vibes"', ORTA_YAZI).finally(() => {
+  kur();
+  requestAnimationFrame(ciz);
+});
+</script>
+</body>
+</html>
